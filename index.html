@@ -731,7 +731,7 @@ function initCustomer(){
   const LS="chap_last_order_"+tableNo;
   let cmenu=[],cart={},activeCat="All",unsub=null;
   $("cTable").textContent="Table "+tableNo;
-  let myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
+  let confirmedOrders=new Map(), myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
   $("cEmail").readOnly=false;
   $("cGoogle").onclick=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(e){if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){await signInWithRedirect(auth,new GoogleAuthProvider())}else alert(e.message)}};
   getRedirectResult(auth).catch(e=>alert(e.message));
@@ -744,12 +744,12 @@ function initCustomer(){
     if(!u)return;
     unsub=onSnapshot(query(collection(db,"orders"),where("customerUid","==",u.uid)),{includeMetadataChanges:true},snap=>{
       if(trackingUid!==u.uid)return;
-      myOrders=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+      myOrders=snap.docs.map(d=>({id:d.id,...d.data()})); for(const o of myOrders)confirmedOrders.delete(o.id); myOrders.push(...confirmedOrders.values()); myOrders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
       trackingState=snap.metadata.fromCache?"cached":"live"; trackingError=""; drawOrders();
     },e=>{if(trackingUid!==u.uid)return;trackingState="error";trackingError=e.code==="permission-denied"?"Access denied. Ask the restaurant to publish the updated Firestore rules.":e.message;drawOrders();});
   }
   $("cRetry").onclick=()=>{const u=auth.currentUser;if(u?.providerData.some(p=>p.providerId==="google.com"))startTracking(u);else alert("Continue with Google first.")};
-  onAuthStateChanged(auth,u=>{myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");if(ok&&!$("cEmail").value.trim())$("cEmail").value=u.email||"";else if(!ok)$("cEmail").value="";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
+  onAuthStateChanged(auth,u=>{confirmedOrders.clear();myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");if(ok&&!$("cEmail").value.trim())$("cEmail").value=u.email||"";else if(!ok)$("cEmail").value="";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
 
   const total=()=>Object.values(cart).reduce((s,x)=>s+x.price*x.qty,0);
   const count=()=>Object.values(cart).reduce((s,x)=>s+x.qty,0);
@@ -789,18 +789,20 @@ function initCustomer(){
   $("cCloseCart").onclick=()=>$("cCartSheet").classList.add("hidden");
   $("cPlace").onclick=async()=>{
     if(!count())return;
-    if(trackingState!=="live"){alert("Please wait for live order tracking to connect, or tap Refresh tracking.");return}
     if(!auth.currentUser?.providerData.some(p=>p.providerId==="google.com")){alert("Please continue with Google first.");$("cCartSheet").classList.add("hidden");return}
     const email=$("cEmail").value.trim();if(!emailOk(email)){alert("Please enter a valid email address to receive your bill.");$("cEmail").focus();return}
-    const btn=$("cPlace");btn.disabled=true;btn.textContent="Placing order…";
+    const btn=$("cPlace");btn.disabled=true;btn.textContent="Placing order…";const slow=setTimeout(()=>{btn.textContent="Waiting for Firebase confirmation…"},8000);
     try{
       const items=Object.values(cart).map(x=>({id:x.id,name:x.name,price:x.price,qty:x.qty}));
-      const ref=doc(collection(db,"orders"));const used=new Set(myOrders.map(o=>o.orderId));const free=Array.from({length:9000},(_,i)=>String(i+1000)).filter(x=>!used.has(x));if(!free.length)throw new Error("Order ID capacity reached");const code=free[crypto.getRandomValues(new Uint32Array(1))[0]%free.length];await setDoc(ref,{customerUid:auth.currentUser.uid,orderId:code,captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()});
+      const uid=auth.currentUser.uid;const ref=doc(collection(db,"orders"));const used=new Set(myOrders.map(o=>o.orderId));const free=Array.from({length:9000},(_,i)=>String(i+1000)).filter(x=>!used.has(x));if(!free.length)throw new Error("Order ID capacity reached");const code=free[crypto.getRandomValues(new Uint32Array(1))[0]%free.length];const data={customerUid:uid,orderId:code,captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()};await setDoc(ref,data);
+      if(auth.currentUser?.uid!==uid)return;
+      if(!myOrders.some(o=>o.id===ref.id)){const saved={...data,id:ref.id,createdAt:null};confirmedOrders.set(ref.id,saved);myOrders.unshift(saved);}
       try{localStorage.setItem(LS,ref.id);localStorage.setItem("chap_email",email)}catch(_){}
       cart={};$("cNote").value="";$("cCartSheet").classList.add("hidden");refresh();filterCode=code;$("cOrderCode").value=code;drawOrders();
+      if(trackingState!=="live")startTracking(auth.currentUser);
       window.scrollTo({top:0,behavior:"smooth"});
-    }catch(err){alert("Could not place the order: "+err.message)}
-    finally{btn.disabled=false;btn.textContent="Place order"}
+    }catch(err){alert(err.code==="permission-denied"?"Order was not accepted by Firebase. Please ask the restaurant to check the deployed Firestore rules and Google sign-in.":"Could not place the order: "+err.message)}
+    finally{clearTimeout(slow);btn.disabled=false;btn.textContent="Place order"}
   };
   function drawOrders(){
     const list=myOrders.filter(o=>!filterCode||String(o.orderId)===filterCode);
