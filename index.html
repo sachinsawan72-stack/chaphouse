@@ -77,7 +77,7 @@ document.addEventListener('keydown', function(event) {
 
 <section id="customerView">
   <header class="chead"><div><div class="brand">THE <span>CHAP HOUSE</span></div><small>Scan · Order · Enjoy</small></div><div class="ctable" id="cTable">Table</div></header>
-  <div class="ctrack"><div class="actions"><button class="btn small" id="cGoogle">Continue with Google</button><button class="btn secondary small hidden" id="cLogout">Sign out</button><button class="btn secondary small" id="cMyOrders">My Orders</button></div><p id="cAccount">Sign in to order and track your food.</p><div class="toolbar" style="margin-top:10px"><input id="cOrderCode" inputmode="numeric" maxlength="4" placeholder="4-digit Order ID"><button class="btn small" id="cFind">Track Order</button><button class="btn secondary small" id="cRetry">Refresh tracking</button></div></div><div id="cTrack" class="ctrack hidden"></div>
+  <div class="ctrack"><div class="actions"><button class="btn secondary small" id="cMyOrders">My Orders</button></div><p id="cAccount">No login required. Track orders on this browser.</p><div class="toolbar" style="margin-top:10px"><input id="cOrderCode" inputmode="numeric" maxlength="4" placeholder="4-digit Order ID"><button class="btn small" id="cFind">Track Order</button><button class="btn secondary small" id="cRetry">Refresh tracking</button></div></div><div id="cTrack" class="ctrack hidden"></div>
   <div id="cCats" class="ccats"></div>
   <div id="cMenu" class="cmenu"><div class="empty">Loading menu…</div></div>
   <div id="cBar" class="cbar hidden"><div><b id="cBarCount"></b><div id="cBarTotal"></div></div><button class="btn" id="cViewCart">View order</button></div>
@@ -87,7 +87,7 @@ document.addEventListener('keydown', function(event) {
     <div class="field"><label>Billing email address * (editable; your bill will be sent here)</label><input id="cEmail" type="email" autocomplete="email" inputmode="email" placeholder="Enter your email address" required></div>
     <div class="field"><label>Your name (optional)</label><input id="cName" placeholder="Your name"></div>
     <div class="field"><label>Notes for the kitchen (optional)</label><textarea id="cNote" rows="2" placeholder="Less spicy, no onion…"></textarea></div>
-    <p class="muted" style="font-size:12px">Google sign-in is required for private order tracking. You may enter a different billing email.</p><div id="cBillBox" class="billbox"></div>
+    <p class="muted" style="font-size:12px">Email is required only for sending your bill. No Google login needed.</p><div id="cBillBox" class="billbox"></div>
     <button class="btn full" id="cPlace">Place order</button>
     <p class="muted" style="font-size:12px;text-align:center">A waiter will confirm your order before it goes to the kitchen.</p>
   </div></div>
@@ -183,8 +183,8 @@ document.addEventListener('keydown', function(event) {
 
 <script type="module">
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, where, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, where, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
 /* 1) REPLACE THESE VALUES WITH YOUR FIREBASE WEB APP CONFIG */
@@ -733,9 +733,13 @@ function initCustomer(){
   $("cTable").textContent="Table "+tableNo;
   let confirmedOrders=new Map(), myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
   $("cEmail").readOnly=false;
-  $("cGoogle").onclick=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(e){if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){await signInWithRedirect(auth,new GoogleAuthProvider())}else alert(e.message)}};
-  getRedirectResult(auth).catch(e=>alert(e.message));
-  $("cLogout").onclick=()=>{$("cEmail").value="";signOut(auth)};
+  let sessionPromise=null;
+  async function ensureSession(){
+    await auth.authStateReady();
+    if(auth.currentUser?.isAnonymous)return auth.currentUser;
+    if(!sessionPromise)sessionPromise=(async()=>{if(auth.currentUser)await signOut(auth);return (await signInAnonymously(auth)).user;})().finally(()=>{sessionPromise=null});
+    return sessionPromise;
+  }
   $("cMyOrders").onclick=()=>{filterCode="";$("cOrderCode").value="";drawOrders()};
   $("cFind").onclick=()=>{const v=$("cOrderCode").value.trim();if(!/^\d{4}$/.test(v)){alert("Enter a 4-digit order ID");return}filterCode=v;drawOrders()};
   function startTracking(u){
@@ -748,8 +752,9 @@ function initCustomer(){
       trackingState=snap.metadata.fromCache?"cached":"live"; trackingError=""; drawOrders();
     },e=>{if(trackingUid!==u.uid)return;trackingState="error";trackingError=e.code==="permission-denied"?"Access denied. Ask the restaurant to publish the updated Firestore rules.":e.message;drawOrders();});
   }
-  $("cRetry").onclick=()=>{const u=auth.currentUser;if(u?.providerData.some(p=>p.providerId==="google.com"))startTracking(u);else alert("Continue with Google first.")};
-  onAuthStateChanged(auth,u=>{confirmedOrders.clear();myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");if(ok&&!$("cEmail").value.trim())$("cEmail").value=u.email||"";else if(!ok)$("cEmail").value="";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
+  $("cRetry").onclick=async()=>{try{startTracking(await ensureSession())}catch(e){trackingState="error";trackingError=e.message;drawOrders()}};
+  onAuthStateChanged(auth,u=>{if(u?.isAnonymous){if(trackingUid!==u.uid){confirmedOrders.clear();myOrders=[];startTracking(u)}}else{if(unsub){unsub();unsub=null}confirmedOrders.clear();myOrders=[];trackingUid="";}});
+  ensureSession().catch(e=>{trackingState="error";trackingError="Session unavailable: "+e.message;drawOrders()});
 
   const total=()=>Object.values(cart).reduce((s,x)=>s+x.price*x.qty,0);
   const count=()=>Object.values(cart).reduce((s,x)=>s+x.qty,0);
@@ -789,28 +794,27 @@ function initCustomer(){
   $("cCloseCart").onclick=()=>$("cCartSheet").classList.add("hidden");
   $("cPlace").onclick=async()=>{
     if(!count())return;
-    if(!auth.currentUser?.providerData.some(p=>p.providerId==="google.com")){alert("Please continue with Google first.");$("cCartSheet").classList.add("hidden");return}
     const email=$("cEmail").value.trim();if(!emailOk(email)){alert("Please enter a valid email address to receive your bill.");$("cEmail").focus();return}
     const btn=$("cPlace");btn.disabled=true;btn.textContent="Placing order…";const slow=setTimeout(()=>{btn.textContent="Waiting for Firebase confirmation…"},8000);
     try{
       const items=Object.values(cart).map(x=>({id:x.id,name:x.name,price:x.price,qty:x.qty}));
-      const uid=auth.currentUser.uid;const ref=doc(collection(db,"orders"));const used=new Set(myOrders.map(o=>o.orderId));const free=Array.from({length:9000},(_,i)=>String(i+1000)).filter(x=>!used.has(x));if(!free.length)throw new Error("Order ID capacity reached");const code=free[crypto.getRandomValues(new Uint32Array(1))[0]%free.length];const data={customerUid:uid,orderId:code,captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()};await setDoc(ref,data);
+      const uid=(await ensureSession()).uid;const ref=doc(collection(db,"orders"));const used=new Set(myOrders.map(o=>o.orderId));const free=Array.from({length:9000},(_,i)=>String(i+1000)).filter(x=>!used.has(x));if(!free.length)throw new Error("Order ID capacity reached");const code=free[crypto.getRandomValues(new Uint32Array(1))[0]%free.length];const data={customerUid:uid,orderId:code,captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()};await runTransaction(db,async tx=>{const reservation=doc(db,"customerOrderCodes",uid,"codes",code);const existing=await tx.get(reservation);if(existing.exists())throw new Error("Order code already used. Please tap Place order again.");tx.set(reservation,{orderRef:ref.id});tx.set(ref,data);});
       if(auth.currentUser?.uid!==uid)return;
       if(!myOrders.some(o=>o.id===ref.id)){const saved={...data,id:ref.id,createdAt:null};confirmedOrders.set(ref.id,saved);myOrders.unshift(saved);}
       try{localStorage.setItem(LS,ref.id);localStorage.setItem("chap_email",email)}catch(_){}
       cart={};$("cNote").value="";$("cCartSheet").classList.add("hidden");refresh();filterCode=code;$("cOrderCode").value=code;drawOrders();
       if(trackingState!=="live")startTracking(auth.currentUser);
       window.scrollTo({top:0,behavior:"smooth"});
-    }catch(err){alert(err.code==="permission-denied"?"Order was not accepted by Firebase. Please ask the restaurant to check the deployed Firestore rules and Google sign-in.":"Could not place the order: "+err.message)}
+    }catch(err){alert(err.code==="permission-denied"?"Order was not accepted by Firebase. Please ask the restaurant to check the deployed Firestore rules and Anonymous Authentication.":"Could not place the order: "+err.message)}
     finally{clearTimeout(slow);btn.disabled=false;btn.textContent="Place order"}
   };
   function drawOrders(){
     const list=myOrders.filter(o=>!filterCode||String(o.orderId)===filterCode);
     const steps=["Pending","Accepted","Preparing","Ready","Served"];
     const descriptions={Pending:"Waiting for restaurant confirmation",Accepted:"Your order has been confirmed",Preparing:"The kitchen is preparing your food",Ready:"Your food is ready",Served:"Your order has been served",Rejected:"The restaurant could not accept this order"};
-    const statusText={loading:"Connecting to live tracking…",cached:"Offline or syncing — showing cached orders",live:"Live tracking connected",error:trackingError,signedout:"Continue with Google to see your own orders."}[trackingState];
+    const statusText={loading:"Connecting to live tracking…",cached:"Offline or syncing — showing cached orders",live:"Live tracking connected",error:trackingError,signedout:"Connecting your private browser session."}[trackingState];
     $("cTrack").classList.remove("hidden");
-    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?'<p>No matching orders. Check the 4-digit ID and use the same Google account used to order.</p>':"");
+    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?'<p>No matching orders. Check the 4-digit ID and use the same browser used to order.</p>':"");
   }
 
 }
