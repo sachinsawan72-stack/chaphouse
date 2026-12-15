@@ -90,3 +90,7 @@ Normal right-click, selection and copying remain available. Developer-tool short
 
 ## Editable billing email
 Google login remains required for private tracking. Checkout prefills the Google email, but customers can edit the billing address. Deploy the updated rules together with HTML. The alternate billing email is not ownership verification; order access remains tied to customerUid. Live email delivery and rules require testing.
+
+
+## Order placement fix
+Order submission no longer requires a live tracking snapshot. Google sign-in and a successful Firestore write remain required. Tracking retries after a confirmed write. Existing rules are unchanged. Four-digit IDs are not guaranteed unique across concurrent sessions. Test with a real customer account before production use.
