@@ -77,7 +77,7 @@ document.addEventListener('keydown', function(event) {
 
 <section id="customerView">
   <header class="chead"><div><div class="brand">THE <span>CHAP HOUSE</span></div><small>Scan · Order · Enjoy</small></div><div class="ctable" id="cTable">Table</div></header>
-  <div class="ctrack"><div class="actions"><button class="btn secondary small" id="cMyOrders">My Orders</button></div><p id="cAccount">No login required. Track orders on this browser.</p><div class="toolbar" style="margin-top:10px"><input id="cOrderCode" inputmode="numeric" maxlength="4" placeholder="4-digit Order ID"><button class="btn small" id="cFind">Track Order</button><button class="btn secondary small" id="cRetry">Refresh tracking</button></div></div><div id="cTrack" class="ctrack hidden"></div>
+  <div class="ctrack"><div class="actions"><button class="btn secondary small" id="cMyOrders">My Orders</button></div><p id="cAccount">No login required. Only orders for the scanned table are shown on this browser.</p><div class="toolbar" style="margin-top:10px"><input id="cOrderCode" inputmode="numeric" maxlength="4" placeholder="4-digit Order ID"><button class="btn small" id="cFind">Track Order</button><button class="btn secondary small" id="cRetry">Refresh tracking</button></div></div><div id="cTrack" class="ctrack hidden"></div>
   <div id="cCats" class="ccats"></div>
   <div id="cMenu" class="cmenu"><div class="empty">Loading menu…</div></div>
   <div id="cBar" class="cbar hidden"><div><b id="cBarCount"></b><div id="cBarTotal"></div></div><button class="btn" id="cViewCart">View order</button></div>
@@ -727,8 +727,12 @@ setRange("today");
 
 /* ---------- CUSTOMER MENU (opened from table QR: ?table=N) ---------- */
 function initCustomer(){
-  const tableNo=parseInt(tableParam,10)||tableParam;
+  const tableNo=Number(tableParam);
+  if(!/^\d{1,2}$/.test(tableParam)||!Number.isInteger(tableNo)||tableNo<1||tableNo>50){$("cMenu").textContent="Invalid table QR code. Please scan a valid restaurant table QR.";$("cFind").disabled=true;$("cRetry").disabled=true;return;}
+  const belongsToTable=o=>Number(o.tableNumber??o.table)===tableNo;
   const LS="chap_last_order_"+tableNo;
+  $("cOrderCode").value="";
+  window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
   let cmenu=[],cart={},activeCat="All",unsub=null;
   $("cTable").textContent="Table "+tableNo;
   let confirmedOrders=new Map(), myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
@@ -741,7 +745,7 @@ function initCustomer(){
     try{const u=await ensureSession();const reservation=await getDocFromServer(doc(db,"customerOrderCodes",u.uid,"codes",code));
       if(version!==lookupVersion)return;
       if(!reservation.exists()){lookupMessage="No code registered in this browser session. Checking your order history.";drawOrders();return;}
-      directUnsub=onSnapshot(doc(db,"orders",reservation.data().orderRef),snap=>{if(version!==lookupVersion)return;const d=snap.data();directOrder=snap.exists()&&d.customerUid===u.uid&&String(d.orderId)===code?{id:snap.id,...d}:null;lookupMessage=directOrder?"":"Order record not found for this code.";drawOrders();},e=>{if(version!==lookupVersion)return;lookupMessage="Order lookup failed: "+e.message;drawOrders();});
+      directUnsub=onSnapshot(doc(db,"orders",reservation.data().orderRef),snap=>{if(version!==lookupVersion)return;const d=snap.data();directOrder=snap.exists()&&d.customerUid===u.uid&&String(d.orderId)===code&&belongsToTable(d)?{id:snap.id,...d}:null;lookupMessage=directOrder?"":"No matching order for this table and code.";drawOrders();},e=>{if(version!==lookupVersion)return;lookupMessage="Order lookup failed: "+e.message;drawOrders();});
     }catch(e){if(version===lookupVersion){lookupMessage="Order lookup failed: "+e.message;drawOrders();}}
   }
   async function ensureSession(){
@@ -820,13 +824,13 @@ function initCustomer(){
     finally{clearTimeout(slow);btn.disabled=false;btn.textContent="Place order"}
   };
   function drawOrders(){
-    const list=myOrders.filter(o=>!filterCode||String(o.orderId).trim()===filterCode);
-    if(directOrder&&filterCode===String(directOrder.orderId)){const i=list.findIndex(o=>o.id===directOrder.id);if(i<0)list.unshift(directOrder);else list[i]=directOrder;}
+    const list=myOrders.filter(o=>belongsToTable(o)&&(!filterCode||String(o.orderId).trim()===filterCode));
+    if(directOrder&&belongsToTable(directOrder)&&filterCode===String(directOrder.orderId)){const i=list.findIndex(o=>o.id===directOrder.id);if(i<0)list.unshift(directOrder);else list[i]=directOrder;}
     const steps=["Pending","Accepted","Preparing","Ready","Served"];
     const descriptions={Pending:"Waiting for restaurant confirmation",Accepted:"Your order has been confirmed",Preparing:"The kitchen is preparing your food",Ready:"Your food is ready",Served:"Your order has been served",Rejected:"The restaurant could not accept this order"};
     const statusText={loading:"Connecting to live tracking…",cached:"Offline or syncing — showing cached orders",live:"Live tracking connected",error:trackingError,signedout:"Connecting your private browser session."}[trackingState];
     $("cTrack").classList.remove("hidden");
-    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?`<p>${safe(lookupMessage||"No matching orders in this browser session. Open My Orders to check your order history. Older orders from another session cannot be recovered by code alone.")}</p>`:"");
+    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"} · Table ${tableNo}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?`<p>${safe(lookupMessage||"No matching orders for this table in this browser session. Scan the original table QR to view its orders.")}</p>`:"");
   }
 
 }
