@@ -40,20 +40,6 @@
 .repbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}.repbar label{font-size:12px;color:var(--muted);font-weight:700}.repbar input[type=date]{max-width:160px;padding:9px 10px;border:1px solid var(--line);border-radius:10px}.repbar select{max-width:200px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
 #repStats .stat strong{font-size:19px}tfoot td{background:#fafbfc;border-top:2px solid var(--line)}
 </style>
-
-<!-- Casual source-view shortcut deterrent; normal selection and context menus remain enabled. -->
-<script>
-document.addEventListener('keydown', function(event) {
-  const key = String(event.key || '').toLowerCase();
-  const modifier = event.ctrlKey || event.metaKey;
-  if (key === 'f12' || (modifier && key === 'u') ||
-      (modifier && event.shiftKey && ['i','j','c'].includes(key)) ||
-      (event.metaKey && event.altKey && ['i','j','c','u'].includes(key))) {
-    event.preventDefault();
-    event.stopPropagation();
-  }
-}, true);
-</script>
 </head>
 <body>
 
@@ -77,17 +63,17 @@ document.addEventListener('keydown', function(event) {
 
 <section id="customerView">
   <header class="chead"><div><div class="brand">THE <span>CHAP HOUSE</span></div><small>Scan · Order · Enjoy</small></div><div class="ctable" id="cTable">Table</div></header>
-  <div class="ctrack"><div class="actions"><button class="btn small" id="cGoogle">Continue with Google</button><button class="btn secondary small hidden" id="cLogout">Sign out</button><button class="btn secondary small" id="cMyOrders">My Orders</button></div><p id="cAccount">Sign in to order and track your food.</p><div class="toolbar" style="margin-top:10px"><input id="cOrderCode" inputmode="numeric" maxlength="4" placeholder="4-digit Order ID"><button class="btn small" id="cFind">Track Order</button><button class="btn secondary small" id="cRetry">Refresh tracking</button></div></div><div id="cTrack" class="ctrack hidden"></div>
+  <div id="cTrack" class="ctrack hidden"></div>
   <div id="cCats" class="ccats"></div>
   <div id="cMenu" class="cmenu"><div class="empty">Loading menu…</div></div>
   <div id="cBar" class="cbar hidden"><div><b id="cBarCount"></b><div id="cBarTotal"></div></div><button class="btn" id="cViewCart">View order</button></div>
   <div id="cCartSheet" class="csheet hidden"><div class="csheet-in">
     <div class="modalhead"><h3>Your order</h3><button class="close" id="cCloseCart">✕</button></div>
     <div id="cCartList"></div>
-    <div class="field"><label>Billing email address * (editable; your bill will be sent here)</label><input id="cEmail" type="email" autocomplete="email" inputmode="email" placeholder="Enter your email address" required></div>
+    <div class="field"><label>Email address * (your bill will be sent here)</label><input id="cEmail" type="email" placeholder="you@example.com" required></div>
     <div class="field"><label>Your name (optional)</label><input id="cName" placeholder="Your name"></div>
     <div class="field"><label>Notes for the kitchen (optional)</label><textarea id="cNote" rows="2" placeholder="Less spicy, no onion…"></textarea></div>
-    <p class="muted" style="font-size:12px">Google sign-in is required for private order tracking. You may enter a different billing email.</p><div id="cBillBox" class="billbox"></div>
+    <div id="cBillBox" class="billbox"></div>
     <button class="btn full" id="cPlace">Place order</button>
     <p class="muted" style="font-size:12px;text-align:center">A waiter will confirm your order before it goes to the kitchen.</p>
   </div></div>
@@ -183,8 +169,8 @@ document.addEventListener('keydown', function(event) {
 
 <script type="module">
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, where, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
 /* 1) REPLACE THESE VALUES WITH YOUR FIREBASE WEB APP CONFIG */
@@ -402,7 +388,7 @@ function orderCard(o,mode){
  if(mode==="chef"&&o.status==="Preparing")buttons=`<button class="btn success small" data-status="Ready" data-id="${o.id}">Mark ready</button>`;
  if(mode==="waiter"&&o.status==="Ready")buttons=`<button class="btn success small" data-status="Served" data-id="${o.id}">Mark served</button>`;
  if(mode==="waiter"&&!["Pending","Rejected"].includes(o.status))buttons+=`<button class="btn secondary small" data-bill="${o.id}">Bill</button>`;
- return `<div class="order-card"><div class="order-top"><div><b>Order #${safe(o.orderId||o.id.slice(-6))}</b><div class="muted" style="font-size:12px">Table ${o.tableNumber||o.table||"-"} · ${o.createdAt?.toDate?o.createdAt.toDate().toLocaleString("en-IN"):""}</div></div><span class="pill ${o.status==="Pending"?"pending":o.status==="Preparing"?"prep":""}">${safe(o.status)}</span></div><div class="order-items">${items}</div><div class="order-top"><b>${money(o.total)}</b><div class="actions">${buttons}</div></div></div>`;
+ return `<div class="order-card"><div class="order-top"><div><b>Order #${safe(o.id.slice(-6))}</b><div class="muted" style="font-size:12px">Table ${o.tableNumber||o.table||"-"} · ${o.createdAt?.toDate?o.createdAt.toDate().toLocaleString("en-IN"):""}</div></div><span class="pill ${o.status==="Pending"?"pending":o.status==="Preparing"?"prep":""}">${safe(o.status)}</span></div><div class="order-items">${items}</div><div class="order-top"><b>${money(o.total)}</b><div class="actions">${buttons}</div></div></div>`;
 }
 function renderOrders(){
  const list=filteredOrders();
@@ -448,7 +434,7 @@ $("ordAll").onclick=()=>{$("ordFrom").value=$("ordTo").value="";$("ordTable").va
 $("ordCsv").onclick=()=>{
   const list=filteredOrders();if(!list.length){toast("No orders to export");return}
   const head=["Order ID","Table","Date & Time","Captain","Waiter","Taken By","Taken By Role","Status","Items","Total"];
-  const rows=list.map(o=>[o.orderId||(o.orderId||o.id.slice(-6).toUpperCase()),o.tableNumber||o.table||"-",o.createdAt?.toDate?o.createdAt.toDate().toLocaleString("en-IN"):"",o.captainName||"",o.waiterName||"",o.takenByName||o.acceptedByName||"",o.takenByRole||o.acceptedByRole||"",o.status,(o.items||[]).map(i=>i.name+" x"+i.qty).join("; "),o.total||0]);
+  const rows=list.map(o=>[o.orderId||o.id.slice(-6).toUpperCase(),o.tableNumber||o.table||"-",o.createdAt?.toDate?o.createdAt.toDate().toLocaleString("en-IN"):"",o.captainName||"",o.waiterName||"",o.takenByName||o.acceptedByName||"",o.takenByRole||o.acceptedByRole||"",o.status,(o.items||[]).map(i=>i.name+" x"+i.qty).join("; "),o.total||0]);
   const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
   const csv=[head,...rows].map(r=>r.map(q).join(",")).join("\r\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
@@ -487,7 +473,7 @@ function renderKitchen(){
 function printKOT(o,pre){
  const w=pre||window.open("","_blank","width=380,height=600");if(!w){toast("Allow pop-ups to print KOT");return}
  const rows=(o.items||[]).map(i=>`<tr><td>${safe(i.name)}</td><td>${i.qty}</td></tr>`).join("");
- w.document.write(`<html><head><title>KOT</title><style>@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{width:80mm;margin:0;padding:0}body{font:14px monospace;padding:3mm}h2,p{text-align:center}table{width:100%;border-collapse:collapse}td{padding:7px 0;border-bottom:1px dashed #aaa} @media print{html,body{width:80mm;margin:0}}</style></head><body><h2>THE CHAP HOUSE</h2><p>Add Level 3, SLN Terminus<br>Jayabheri Enclave, Gachibowli<br>Hyderabad, Telangana 500032</p><hr><p>KITCHEN ORDER TICKET<br>Order ${safe(o.orderId||o.id.slice(-6))}<br>TABLE ${safe(o.tableNumber||o.table||"-")}</p><hr><table>${rows}</table><hr>${o.note?"<p>NOTE: "+safe(o.note)+"</p><hr>":""}<p>WAITER ACCEPTED</p><script>window.onload=()=>window.print();<\/script></body></html>`);w.document.close();
+ w.document.write(`<html><head><title>KOT</title><style>@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{width:80mm;margin:0;padding:0}body{font:14px monospace;padding:3mm}h2,p{text-align:center}table{width:100%;border-collapse:collapse}td{padding:7px 0;border-bottom:1px dashed #aaa} @media print{html,body{width:80mm;margin:0}}</style></head><body><h2>THE CHAP HOUSE</h2><p>Add Level 3, SLN Terminus<br>Jayabheri Enclave, Gachibowli<br>Hyderabad, Telangana 500032</p><hr><p>KITCHEN ORDER TICKET<br>Order ${safe(o.id.slice(-6))}<br>TABLE ${safe(o.tableNumber||o.table||"-")}</p><hr><table>${rows}</table><hr>${o.note?"<p>NOTE: "+safe(o.note)+"</p><hr>":""}<p>WAITER ACCEPTED</p><script>window.onload=()=>window.print();<\/script></body></html>`);w.document.close();
 }
 function renderStats(){
  const orders=scopedOrders();
@@ -496,7 +482,7 @@ function renderStats(){
  $("statPreparing").textContent=orders.filter(o=>o.status==="Preparing").length;
  $("statSales").textContent=money(orders.filter(o=>!["Pending","Rejected"].includes(o.status)).reduce((s,o)=>s+Number(o.total||0),0));
  const recent=orders.slice(0,5);
- $("recentOrders").innerHTML=recent.length?recent.map(o=>`<div class="order-top" style="padding:12px 0;border-bottom:1px solid var(--line)"><div><b>Table ${safe(o.tableNumber||o.table||"-")}</b><div class="muted" style="font-size:12px">Order #${safe(o.orderId||o.id.slice(-6))}</div></div><div style="text-align:right"><b>${money(o.total)}</b><div class="muted">${safe(o.status)}</div></div></div>`).join(""):'No orders yet.';
+ $("recentOrders").innerHTML=recent.length?recent.map(o=>`<div class="order-top" style="padding:12px 0;border-bottom:1px solid var(--line)"><div><b>Table ${safe(o.tableNumber||o.table||"-")}</b><div class="muted" style="font-size:12px">Order #${safe(o.id.slice(-6))}</div></div><div style="text-align:right"><b>${money(o.total)}</b><div class="muted">${safe(o.status)}</div></div></div>`).join(""):'No orders yet.';
 }
 /* ---------- BILLING (S.C + GST) & EMAIL ---------- */
 const SC_RATE=10;      /* Service charge % on subtotal */
@@ -544,13 +530,13 @@ function billHTML(o,b){
   const hr='<hr style="border:0;border-top:1px dashed #999;margin:10px 0">';
   return `<div style="font-family:Arial,sans-serif;width:80mm;max-width:80mm;box-sizing:border-box;margin:0 auto;color:#111;border:0;padding:3mm;background:#fff">
   <div style="text-align:center"><div style="font-size:20px;font-weight:800">${RESTAURANT.name}</div><div style="font-size:12px;color:#555;line-height:1.5">${RESTAURANT.address}${RESTAURANT.gstin?"<br>GSTIN: "+safe(RESTAURANT.gstin):""}</div></div>${hr}
-  <div style="font-size:12px;line-height:1.7">Bill No: <b>#${safe((o.orderId||o.id.slice(-6).toUpperCase()))}</b><br>Date: ${d.toLocaleString("en-IN")}<br>Table: <b>${safe(o.tableNumber||o.table||"-")}</b>${o.customerName?"<br>Customer: "+safe(o.customerName):""}</div>${hr}
+  <div style="font-size:12px;line-height:1.7">Bill No: <b>#${safe(o.id.slice(-6).toUpperCase())}</b><br>Date: ${d.toLocaleString("en-IN")}<br>Table: <b>${safe(o.tableNumber||o.table||"-")}</b>${o.customerName?"<br>Customer: "+safe(o.customerName):""}</div>${hr}
   <table style="width:100%;border-collapse:collapse"><thead><tr style="border-bottom:1px solid #999"><th align="left" style="font-size:12px;padding:4px 0">Item</th><th style="font-size:12px;padding:4px 0">Qty</th><th align="right" style="font-size:12px;padding:4px 0">Rate</th><th align="right" style="font-size:12px;padding:4px 0">Amount</th></tr></thead><tbody>${rows}</tbody></table>${hr}
   ${summaryHTML(b)}${hr}<div style="text-align:center;font-size:12px">Thank you! Visit again.</div></div>`;
 }
 async function sendBillEmail(o,b,email){
   if(!emailReady()){const miss=[];if(!window.emailjs)miss.push("EmailJS script did not load (check internet)");if(String(EMAILJS.publicKey).startsWith("PASTE"))miss.push("Public Key");if(String(EMAILJS.serviceId).startsWith("PASTE"))miss.push("Service ID");if(String(EMAILJS.templateId).startsWith("PASTE"))miss.push("Template ID");throw new Error("Email is not set up. Missing: "+miss.join(", ")+".");}
-  await window.emailjs.send(EMAILJS.serviceId,EMAILJS.templateId,{to_email:email,email:email,reply_to:email,to_name:o.customerName||"Guest",name:o.customerName||"Guest",message:"Your bill total is "+fmt(b.grand),bill_no:(o.orderId||o.id.slice(-6).toUpperCase()),subject:"Your bill from "+RESTAURANT.name+" (Table "+(o.tableNumber||o.table||"-")+")",message_html:billHTML(o,b)});
+  await window.emailjs.send(EMAILJS.serviceId,EMAILJS.templateId,{to_email:email,email:email,reply_to:email,to_name:o.customerName||"Guest",name:o.customerName||"Guest",message:"Your bill total is "+fmt(b.grand),bill_no:o.id.slice(-6).toUpperCase(),subject:"Your bill from "+RESTAURANT.name+" (Table "+(o.tableNumber||o.table||"-")+")",message_html:billHTML(o,b)});
 }
 async function autoEmailBill(o){
   if(!o.customerEmail||o.billEmailedAt)return;
@@ -563,7 +549,7 @@ async function autoEmailBill(o){
 }
 function billModal(o){
   const st={scRemoved:!!o.bill?.scRemoved,discountType:o.bill?.discountType||"none",discountValue:o.bill?.discountValue||0};
-  $("modalRoot").innerHTML=`<div class="modalback"><div class="modal"><div class="modalhead"><h3>Bill · Order #${safe(o.orderId||o.id.slice(-6))}</h3><button class="close" id="closeModal">✕</button></div>
+  $("modalRoot").innerHTML=`<div class="modalback"><div class="modal"><div class="modalhead"><h3>Bill · Order #${safe(o.id.slice(-6))}</h3><button class="close" id="closeModal">✕</button></div>
   <div class="formgrid" style="margin-top:10px">
    <div class="field wide"><label><input type="checkbox" id="bSC" ${st.scRemoved?"checked":""} style="width:auto"> Remove S.C charge (${SC_RATE}%)</label></div>
    <div class="field"><label>Discount</label><select id="bDT"><option value="none">No discount</option><option value="percent">Percent (%)</option><option value="amount">Flat amount (₹)</option></select></div>
@@ -640,23 +626,23 @@ function buildReport(rows){
   }else if(repView==="bills"){
     head=["Date & Time","Bill No","Table","Customer","Status","Sub Total","Discount","S.C Charge","CGST","SGST","Round Off","Grand Total"];
     types=["t","t","t","t","t","m","m","m","m","m","m","m"];
-    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+(x.o.orderId||x.o.id.slice(-6).toUpperCase()),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.o.status,...M.map(m=>x.b[m])]);
+    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+x.o.id.slice(-6).toUpperCase(),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.o.status,...M.map(m=>x.b[m])]);
     foot=["TOTAL","","","","",...M.map(m=>S(rows,m))];
   }else if(repView==="discount"){
     const dr=rows.filter(x=>x.b.discount>0);
     head=["Date & Time","Bill No","Table","Customer","Discount Type","Sub Total","Discount","Grand Total"];
     types=["t","t","t","t","t","m","m","m"];
-    body=dr.map(x=>[x.d.toLocaleString("en-IN"),"#"+(x.o.orderId||x.o.id.slice(-6).toUpperCase()),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.b.discountType==="percent"?x.b.discountValue+"%":"Flat Rs "+x.b.discountValue,x.b.subtotal,x.b.discount,x.b.grand]);
+    body=dr.map(x=>[x.d.toLocaleString("en-IN"),"#"+x.o.id.slice(-6).toUpperCase(),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.b.discountType==="percent"?x.b.discountValue+"%":"Flat Rs "+x.b.discountValue,x.b.subtotal,x.b.discount,x.b.grand]);
     foot=["TOTAL","","","","",S(dr,"subtotal"),S(dr,"discount"),S(dr,"grand")];
   }else if(repView==="sc"){
     head=["Date & Time","Bill No","Table","Customer","S.C. Status","Sub Total","Discount","S.C. Rate","S.C. Amount","Grand Total"];
     types=["t","t","t","t","t","m","m","t","m","m"];
-    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+(x.o.orderId||x.o.id.slice(-6).toUpperCase()),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.b.scRemoved?"Removed":"Applied",x.b.subtotal,x.b.discount,SC_RATE+"%",x.b.sc,x.b.grand]);
+    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+x.o.id.slice(-6).toUpperCase(),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",x.b.scRemoved?"Removed":"Applied",x.b.subtotal,x.b.discount,SC_RATE+"%",x.b.sc,x.b.grand]);
     foot=["TOTAL","","","","",S(rows,"subtotal"),S(rows,"discount"),"",S(rows,"sc"),S(rows,"grand")];
   }else if(repView==="gst"){
     head=["Date & Time","Bill No","Table","Customer","GSTIN","Taxable Value","CGST @ "+(GST_RATE/2)+"%","SGST @ "+(GST_RATE/2)+"%","Total GST","Grand Total"];
     types=["t","t","t","t","t","m","m","m","m","m"];
-    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+(x.o.orderId||x.o.id.slice(-6).toUpperCase()),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",RESTAURANT.gstin||"-",x.b.taxable,x.b.cgst,x.b.sgst,r2(x.b.cgst+x.b.sgst),x.b.grand]);
+    body=rows.map(x=>[x.d.toLocaleString("en-IN"),"#"+x.o.id.slice(-6).toUpperCase(),String(x.o.tableNumber||x.o.table||"-"),x.o.customerName||"-",RESTAURANT.gstin||"-",x.b.taxable,x.b.cgst,x.b.sgst,r2(x.b.cgst+x.b.sgst),x.b.grand]);
     foot=["TOTAL","","","","",S(rows,"taxable"),S(rows,"cgst"),S(rows,"sgst"),r2(S(rows,"cgst")+S(rows,"sgst")),S(rows,"grand")];
   }else{
     head=["Item","Category","Qty Sold","Avg. Rate","Gross Sales","Discount","Net Sales (excl. tax & SC)","Sales %","Qty %"];types=["t","t","n","m","m","m","m","p","p"];
@@ -731,26 +717,7 @@ function initCustomer(){
   const LS="chap_last_order_"+tableNo;
   let cmenu=[],cart={},activeCat="All",unsub=null;
   $("cTable").textContent="Table "+tableNo;
-  let confirmedOrders=new Map(), myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
-  $("cEmail").readOnly=false;
-  $("cGoogle").onclick=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(e){if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){await signInWithRedirect(auth,new GoogleAuthProvider())}else alert(e.message)}};
-  getRedirectResult(auth).catch(e=>alert(e.message));
-  $("cLogout").onclick=()=>{$("cEmail").value="";signOut(auth)};
-  $("cMyOrders").onclick=()=>{filterCode="";$("cOrderCode").value="";drawOrders()};
-  $("cFind").onclick=()=>{const v=$("cOrderCode").value.trim();if(!/^\d{4}$/.test(v)){alert("Enter a 4-digit order ID");return}filterCode=v;drawOrders()};
-  function startTracking(u){
-    if(unsub){unsub();unsub=null} clearTimeout(retryTimer);
-    trackingUid=u?.uid||""; trackingState=u?"loading":"signedout"; trackingError=""; drawOrders();
-    if(!u)return;
-    unsub=onSnapshot(query(collection(db,"orders"),where("customerUid","==",u.uid)),{includeMetadataChanges:true},snap=>{
-      if(trackingUid!==u.uid)return;
-      myOrders=snap.docs.map(d=>({id:d.id,...d.data()})); for(const o of myOrders)confirmedOrders.delete(o.id); myOrders.push(...confirmedOrders.values()); myOrders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
-      trackingState=snap.metadata.fromCache?"cached":"live"; trackingError=""; drawOrders();
-    },e=>{if(trackingUid!==u.uid)return;trackingState="error";trackingError=e.code==="permission-denied"?"Access denied. Ask the restaurant to publish the updated Firestore rules.":e.message;drawOrders();});
-  }
-  $("cRetry").onclick=()=>{const u=auth.currentUser;if(u?.providerData.some(p=>p.providerId==="google.com"))startTracking(u);else alert("Continue with Google first.")};
-  onAuthStateChanged(auth,u=>{confirmedOrders.clear();myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");if(ok&&!$("cEmail").value.trim())$("cEmail").value=u.email||"";else if(!ok)$("cEmail").value="";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
-
+  try{$("cEmail").value=localStorage.getItem("chap_email")||""}catch(_){}
   const total=()=>Object.values(cart).reduce((s,x)=>s+x.price*x.qty,0);
   const count=()=>Object.values(cart).reduce((s,x)=>s+x.qty,0);
   onSnapshot(collection(db,"menu"),snap=>{
@@ -789,30 +756,32 @@ function initCustomer(){
   $("cCloseCart").onclick=()=>$("cCartSheet").classList.add("hidden");
   $("cPlace").onclick=async()=>{
     if(!count())return;
-    if(!auth.currentUser?.providerData.some(p=>p.providerId==="google.com")){alert("Please continue with Google first.");$("cCartSheet").classList.add("hidden");return}
     const email=$("cEmail").value.trim();if(!emailOk(email)){alert("Please enter a valid email address to receive your bill.");$("cEmail").focus();return}
-    const btn=$("cPlace");btn.disabled=true;btn.textContent="Placing order…";const slow=setTimeout(()=>{btn.textContent="Waiting for Firebase confirmation…"},8000);
+    const btn=$("cPlace");btn.disabled=true;btn.textContent="Placing order…";
     try{
       const items=Object.values(cart).map(x=>({id:x.id,name:x.name,price:x.price,qty:x.qty}));
-      const uid=auth.currentUser.uid;const ref=doc(collection(db,"orders"));const used=new Set(myOrders.map(o=>o.orderId));const free=Array.from({length:9000},(_,i)=>String(i+1000)).filter(x=>!used.has(x));if(!free.length)throw new Error("Order ID capacity reached");const code=free[crypto.getRandomValues(new Uint32Array(1))[0]%free.length];const data={customerUid:uid,orderId:code,captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()};await setDoc(ref,data);
-      if(auth.currentUser?.uid!==uid)return;
-      if(!myOrders.some(o=>o.id===ref.id)){const saved={...data,id:ref.id,createdAt:null};confirmedOrders.set(ref.id,saved);myOrders.unshift(saved);}
+      const ref=doc(collection(db,"orders"));await setDoc(ref,{orderId:ref.id.slice(-6).toUpperCase(),captainId:"",captainName:"",waiterId:"",waiterName:"",takenByName:"Customer (QR)",takenByRole:"customer",tableNumber:tableNo,table:tableNo,items,total:calcBill(items).grand,subtotal:calcBill(items).subtotal,bill:{scRemoved:false,discountType:"none",discountValue:0},status:"Pending",customerEmail:email,customerName:$("cName").value.trim(),note:$("cNote").value.trim(),createdAt:serverTimestamp()});
       try{localStorage.setItem(LS,ref.id);localStorage.setItem("chap_email",email)}catch(_){}
-      cart={};$("cNote").value="";$("cCartSheet").classList.add("hidden");refresh();filterCode=code;$("cOrderCode").value=code;drawOrders();
-      if(trackingState!=="live")startTracking(auth.currentUser);
+      cart={};$("cNote").value="";$("cCartSheet").classList.add("hidden");refresh();track(ref.id);
       window.scrollTo({top:0,behavior:"smooth"});
-    }catch(err){alert(err.code==="permission-denied"?"Order was not accepted by Firebase. Please ask the restaurant to check the deployed Firestore rules and Google sign-in.":"Could not place the order: "+err.message)}
-    finally{clearTimeout(slow);btn.disabled=false;btn.textContent="Place order"}
+    }catch(err){alert("Could not place the order: "+err.message)}
+    finally{btn.disabled=false;btn.textContent="Place order"}
   };
-  function drawOrders(){
-    const list=myOrders.filter(o=>!filterCode||String(o.orderId)===filterCode);
-    const steps=["Pending","Accepted","Preparing","Ready","Served"];
-    const descriptions={Pending:"Waiting for restaurant confirmation",Accepted:"Your order has been confirmed",Preparing:"The kitchen is preparing your food",Ready:"Your food is ready",Served:"Your order has been served",Rejected:"The restaurant could not accept this order"};
-    const statusText={loading:"Connecting to live tracking…",cached:"Offline or syncing — showing cached orders",live:"Live tracking connected",error:trackingError,signedout:"Continue with Google to see your own orders."}[trackingState];
-    $("cTrack").classList.remove("hidden");
-    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?'<p>No matching orders. Check the 4-digit ID and use the same Google account used to order.</p>':"");
+  function track(id){
+    if(unsub)unsub();
+    unsub=onSnapshot(doc(db,"orders",id),snap=>{
+      if(!snap.exists()){$("cTrack").classList.add("hidden");return}
+      const o=snap.data(),st=o.status;
+      const msg={Pending:"Waiting for the waiter to confirm your order…",Accepted:"Order confirmed and sent to the kitchen.",Preparing:"Your food is being prepared.",Ready:"Your order is ready and will be at your table shortly.",Served:"Served. Enjoy your meal!"+(o.billEmailedAt&&o.customerEmail?" Your bill has been emailed to "+o.customerEmail+".":""),Rejected:"Sorry, your order could not be accepted. Please call a waiter."}[st]||st;
+      const cls=st==="Pending"?"pending":st==="Preparing"?"prep":st==="Rejected"?"off":"";
+      $("cTrack").classList.remove("hidden");
+      $("cTrack").innerHTML=`<div class="tk"><b>Your order #${safe(id.slice(-6))}</b><span class="pill ${cls}">${safe(st)}</span></div><p>${safe(msg)}</p><p class="muted">${(o.items||[]).map(i=>safe(i.name)+" × "+i.qty).join(", ")} · <b>${money(o.total)}</b></p>`;
+    },err=>{
+      $("cTrack").classList.remove("hidden");
+      $("cTrack").innerHTML=`<b>Order submitted.</b><p>Your order is in the restaurant system. Please ask your waiter for status. (${safe(err.code||"tracking unavailable")})</p>`;
+    });
   }
-
+  try{const last=localStorage.getItem(LS);if(last)track(last)}catch(_){}
 }
 if(isCustomer){ if(configReady())initCustomer(); else $("cMenu").innerHTML='<div class="empty">Restaurant is not configured yet.</div>'; }
 </script>
