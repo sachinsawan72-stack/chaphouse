@@ -14,3 +14,6 @@ Test missing email, successful order, waiter acceptance, kitchen status, refresh
 
 ## Tracking repair
 Tracking now resolves the private customerOrderCodes mapping and listens directly to the order, with history fallback. Same anonymous browser session required. Old orders from another UID cannot be recovered by four digits alone. Existing rules unchanged. Test on live Firebase before production.
+
+## Table-wise tracking update
+Tracking and My Orders display only orders belonging to the scanned table. Direct code lookup also checks the table. Existing per-table saved codes are retained. Order IDs remain unique per anonymous account, not per table. Firestore rules are unchanged. Test on one phone: order at table 1, scan table 5 (no table 1 orders), try table 1 code at table 5 (no match), order at table 5, return to table 1 and verify its own history. Browser session must remain intact. Live Firebase testing is required.
