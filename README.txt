@@ -86,3 +86,7 @@ The existing customer query uses a single customerUid equality filter, so no cus
 
 ## Browser shortcut protection
 Normal right-click, selection and copying remain available. Developer-tool shortcut blocking is a deterrent only; browser menus and other methods can still expose client code. Keep sensitive logic on the server.
+
+
+## Editable billing email
+Google login remains required for private tracking. Checkout prefills the Google email, but customers can edit the billing address. Deploy the updated rules together with HTML. The alternate billing email is not ownership verification; order access remains tied to customerUid. Live email delivery and rules require testing.
