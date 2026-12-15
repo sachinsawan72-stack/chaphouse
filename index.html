@@ -84,10 +84,10 @@ document.addEventListener('keydown', function(event) {
   <div id="cCartSheet" class="csheet hidden"><div class="csheet-in">
     <div class="modalhead"><h3>Your order</h3><button class="close" id="cCloseCart">✕</button></div>
     <div id="cCartList"></div>
-    <div class="field"><label>Email address * (your bill will be sent here)</label><input id="cEmail" type="email" placeholder="you@example.com" required></div>
+    <div class="field"><label>Billing email address * (editable; your bill will be sent here)</label><input id="cEmail" type="email" autocomplete="email" inputmode="email" placeholder="Enter your email address" required></div>
     <div class="field"><label>Your name (optional)</label><input id="cName" placeholder="Your name"></div>
     <div class="field"><label>Notes for the kitchen (optional)</label><textarea id="cNote" rows="2" placeholder="Less spicy, no onion…"></textarea></div>
-    <div id="cBillBox" class="billbox"></div>
+    <p class="muted" style="font-size:12px">Google sign-in is required for private order tracking. You may enter a different billing email.</p><div id="cBillBox" class="billbox"></div>
     <button class="btn full" id="cPlace">Place order</button>
     <p class="muted" style="font-size:12px;text-align:center">A waiter will confirm your order before it goes to the kitchen.</p>
   </div></div>
@@ -732,10 +732,10 @@ function initCustomer(){
   let cmenu=[],cart={},activeCat="All",unsub=null;
   $("cTable").textContent="Table "+tableNo;
   let myOrders=[], filterCode="", trackingState="loading", trackingError="", retryTimer=null, trackingUid="";
-  $("cEmail").readOnly=true;
+  $("cEmail").readOnly=false;
   $("cGoogle").onclick=async()=>{try{await signInWithPopup(auth,new GoogleAuthProvider())}catch(e){if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(e.code)){await signInWithRedirect(auth,new GoogleAuthProvider())}else alert(e.message)}};
   getRedirectResult(auth).catch(e=>alert(e.message));
-  $("cLogout").onclick=()=>signOut(auth);
+  $("cLogout").onclick=()=>{$("cEmail").value="";signOut(auth)};
   $("cMyOrders").onclick=()=>{filterCode="";$("cOrderCode").value="";drawOrders()};
   $("cFind").onclick=()=>{const v=$("cOrderCode").value.trim();if(!/^\d{4}$/.test(v)){alert("Enter a 4-digit order ID");return}filterCode=v;drawOrders()};
   function startTracking(u){
@@ -749,7 +749,7 @@ function initCustomer(){
     },e=>{if(trackingUid!==u.uid)return;trackingState="error";trackingError=e.code==="permission-denied"?"Access denied. Ask the restaurant to publish the updated Firestore rules.":e.message;drawOrders();});
   }
   $("cRetry").onclick=()=>{const u=auth.currentUser;if(u?.providerData.some(p=>p.providerId==="google.com"))startTracking(u);else alert("Continue with Google first.")};
-  onAuthStateChanged(auth,u=>{myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");$("cEmail").value=ok?u.email||"":"";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
+  onAuthStateChanged(auth,u=>{myOrders=[];filterCode="";$("cOrderCode").value="";const ok=!!u?.providerData.some(p=>p.providerId==="google.com");if(ok&&!$("cEmail").value.trim())$("cEmail").value=u.email||"";else if(!ok)$("cEmail").value="";$("cName").value=ok?u.displayName||"":"";$("cAccount").textContent=ok?u.email:"Sign in with Google to order and track your food.";$("cGoogle").classList.toggle("hidden",ok);$("cLogout").classList.toggle("hidden",!ok);startTracking(ok?u:null)});
 
   const total=()=>Object.values(cart).reduce((s,x)=>s+x.price*x.qty,0);
   const count=()=>Object.values(cart).reduce((s,x)=>s+x.qty,0);
