@@ -184,7 +184,7 @@ document.addEventListener('keydown', function(event) {
 <script type="module">
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, getDocFromServer, where, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, getDocFromServer, where, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp, deleteField, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
 /* 1) REPLACE THESE VALUES WITH YOUR FIREBASE WEB APP CONFIG */
@@ -552,12 +552,26 @@ async function sendBillEmail(o,b,email){
   if(!emailReady()){const miss=[];if(!window.emailjs)miss.push("EmailJS script did not load (check internet)");if(String(EMAILJS.publicKey).startsWith("PASTE"))miss.push("Public Key");if(String(EMAILJS.serviceId).startsWith("PASTE"))miss.push("Service ID");if(String(EMAILJS.templateId).startsWith("PASTE"))miss.push("Template ID");throw new Error("Email is not set up. Missing: "+miss.join(", ")+".");}
   await window.emailjs.send(EMAILJS.serviceId,EMAILJS.templateId,{to_email:email,email:email,reply_to:email,to_name:o.customerName||"Guest",name:o.customerName||"Guest",message:"Your bill total is "+fmt(b.grand),bill_no:(o.orderId||o.id.slice(-6).toUpperCase()),subject:"Your bill from "+RESTAURANT.name+" (Table "+(o.tableNumber||o.table||"-")+")",message_html:billHTML(o,b)});
 }
+// Revoke customer access atomically while retaining the accounting record.
+async function closeTracking(o,method){
+  await runTransaction(db,async tx=>{
+    const ref=doc(db,"orders",o.id),snap=await tx.get(ref);
+    if(!snap.exists())throw new Error("Order not found");
+    const d=snap.data(),patch={};
+    if(method==="email")patch.billEmailedAt=serverTimestamp();
+    if(!d.trackingClosedAt){
+      patch.trackingClosedAt=serverTimestamp();patch.trackingCloseReason=method;
+      if(d.customerUid){patch.archivedCustomerUid=d.customerUid;patch.customerUid=deleteField();}
+    }
+    if(Object.keys(patch).length)tx.update(ref,patch);
+  });
+}
 async function autoEmailBill(o){
   if(!o.customerEmail||o.billEmailedAt)return;
   if(!emailReady()){toast("Order served. Bill email not sent: EmailJS is not set up.");return}
   try{
     await sendBillEmail(o,calcBill(o.items||[],o.bill||{}),o.customerEmail);
-    await updateDoc(doc(db,"orders",o.id),{billEmailedAt:serverTimestamp()});
+    await closeTracking(o,"email");
     toast("Bill emailed to "+o.customerEmail);
   }catch(err){toast("Bill email failed: "+(err.message||err.text||"unknown error"))}
 }
@@ -586,13 +600,13 @@ function billModal(o){
   $("bSave").onclick=async()=>{try{await save();toast("Bill saved")}catch(err){toast(err.message)}};
   $("bPrint").onclick=async()=>{
     const w=window.open("","_blank","width=420,height=700");if(!w){toast("Allow pop-ups to print the bill");return}
-    try{const b=await save();w.document.write(`<html><head><title>Bill</title><style>@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{width:80mm;margin:0;padding:0}body{font-family:Arial,sans-serif}@media print{html,body{width:80mm;margin:0}}</style></head><body>${billHTML(o,b)}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
+    try{const b=await save();w.document.write(`<html><head><title>Bill</title><style>@page{size:80mm auto;margin:0}*{box-sizing:border-box}html,body{width:80mm;margin:0;padding:0}body{font-family:Arial,sans-serif}@media print{html,body{width:80mm;margin:0}}</style></head><body>${billHTML(o,b)}</body></html>`);w.document.close();w.focus();w.print();if(confirm("Was the bill printed successfully? Confirm to close customer tracking.")){await closeTracking(o,"print");toast("Bill printed — customer tracking closed");}}
     catch(err){w.close();toast(err.message)}
   };
   $("bEmailBtn").onclick=async()=>{
     const email=$("bEmail").value.trim();if(!emailOk(email)){toast("Enter a valid customer email");return}
     const btn=$("bEmailBtn");btn.disabled=true;btn.textContent="Sending…";
-    try{const b=await save();await sendBillEmail(o,b,email);await updateDoc(doc(db,"orders",o.id),{billEmailedAt:serverTimestamp()});toast("Bill emailed to "+email)}
+    try{const b=await save();await sendBillEmail(o,b,email);await closeTracking(o,"email");toast("Bill emailed to "+email)}
     catch(err){toast(err.message||err.text||"Could not send the email")}
     finally{btn.disabled=false;btn.textContent="Email bill"}
   };
@@ -729,7 +743,7 @@ setRange("today");
 function initCustomer(){
   const tableNo=Number(tableParam);
   if(!/^\d{1,2}$/.test(tableParam)||!Number.isInteger(tableNo)||tableNo<1||tableNo>50){$("cMenu").textContent="Invalid table QR code. Please scan a valid restaurant table QR.";$("cFind").disabled=true;$("cRetry").disabled=true;return;}
-  const belongsToTable=o=>Number(o.tableNumber??o.table)===tableNo;
+  const belongsToTable=o=>Number(o.tableNumber??o.table)===tableNo&&!o.trackingClosedAt&&!o.billEmailedAt;
   const LS="chap_last_order_"+tableNo;
   $("cOrderCode").value="";
   window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
@@ -745,7 +759,7 @@ function initCustomer(){
     try{const u=await ensureSession();const reservation=await getDocFromServer(doc(db,"customerOrderCodes",u.uid,"codes",code));
       if(version!==lookupVersion)return;
       if(!reservation.exists()){lookupMessage="No code registered in this browser session. Checking your order history.";drawOrders();return;}
-      directUnsub=onSnapshot(doc(db,"orders",reservation.data().orderRef),snap=>{if(version!==lookupVersion)return;const d=snap.data();directOrder=snap.exists()&&d.customerUid===u.uid&&String(d.orderId)===code&&belongsToTable(d)?{id:snap.id,...d}:null;lookupMessage=directOrder?"":"No matching order for this table and code.";drawOrders();},e=>{if(version!==lookupVersion)return;lookupMessage="Order lookup failed: "+e.message;drawOrders();});
+      directUnsub=onSnapshot(doc(db,"orders",reservation.data().orderRef),snap=>{if(version!==lookupVersion)return;const d=snap.data();directOrder=snap.exists()&&d.customerUid===u.uid&&String(d.orderId)===code&&belongsToTable(d)?{id:snap.id,...d}:null;lookupMessage=directOrder?"":"No matching order for this table and code.";drawOrders();},e=>{if(version!==lookupVersion)return;directOrder=null;lookupMessage=e.code==="permission-denied"?"Order tracking has ended or is unavailable.":"Order lookup failed: "+e.message;drawOrders();});
     }catch(e){if(version===lookupVersion){lookupMessage="Order lookup failed: "+e.message;drawOrders();}}
   }
   async function ensureSession(){
@@ -762,7 +776,7 @@ function initCustomer(){
     if(!u)return;
     unsub=onSnapshot(query(collection(db,"orders"),where("customerUid","==",u.uid)),{includeMetadataChanges:true},snap=>{
       if(trackingUid!==u.uid)return;
-      myOrders=snap.docs.map(d=>({id:d.id,...d.data()})); for(const o of myOrders)confirmedOrders.delete(o.id); myOrders.push(...confirmedOrders.values()); myOrders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+      for(const change of snap.docChanges())if(change.type==="removed"){confirmedOrders.delete(change.doc.id);if(directOrder?.id===change.doc.id)directOrder=null;} myOrders=snap.docs.map(d=>({id:d.id,...d.data()})); for(const o of myOrders)confirmedOrders.delete(o.id); myOrders.push(...confirmedOrders.values()); myOrders.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
       trackingState=snap.metadata.fromCache?"cached":"live"; trackingError=""; drawOrders();
     },e=>{if(trackingUid!==u.uid)return;trackingState="error";trackingError=e.code==="permission-denied"?"Access denied. Ask the restaurant to publish the updated Firestore rules.":e.message;drawOrders();});
   }
@@ -826,11 +840,12 @@ function initCustomer(){
   function drawOrders(){
     const list=myOrders.filter(o=>belongsToTable(o)&&(!filterCode||String(o.orderId).trim()===filterCode));
     if(directOrder&&belongsToTable(directOrder)&&filterCode===String(directOrder.orderId)){const i=list.findIndex(o=>o.id===directOrder.id);if(i<0)list.unshift(directOrder);else list[i]=directOrder;}
+    if(trackingState==="live"&&filterCode&&!list.length&&lookupMessage.includes("ended")){try{localStorage.removeItem(LS);localStorage.removeItem(LS+"_code")}catch(_){}}
     const steps=["Pending","Accepted","Preparing","Ready","Served"];
     const descriptions={Pending:"Waiting for restaurant confirmation",Accepted:"Your order has been confirmed",Preparing:"The kitchen is preparing your food",Ready:"Your food is ready",Served:"Your order has been served",Rejected:"The restaurant could not accept this order"};
     const statusText={loading:"Connecting to live tracking…",cached:"Offline or syncing — showing cached orders",live:"Live tracking connected",error:trackingError,signedout:"Connecting your private browser session."}[trackingState];
     $("cTrack").classList.remove("hidden");
-    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"} · Table ${tableNo}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?`<p>${safe(lookupMessage||"No matching orders for this table in this browser session. Scan the original table QR to view its orders.")}</p>`:"");
+    $("cTrack").innerHTML=`<h3>${filterCode?"Tracking order #"+safe(filterCode):"My Orders"} · Table ${tableNo}</h3><p role="status" style="color:${trackingState==="live"?"#16865b":"#92501f"}">${safe(statusText)}</p>`+(list.length?list.map(o=>{const idx=steps.indexOf(o.status);return `<div class="order-card"><div class="tk"><b>Order #${safe(o.orderId)}</b><span class="pill">${safe(o.status)}</span></div><p>${safe(descriptions[o.status]||o.status)}</p>${o.status==="Rejected"?"":`<div style="display:flex;gap:4px;margin:12px 0">${steps.map((step,i)=>`<div style="flex:1;text-align:center;font-size:10px;color:${i<=idx?"#16865b":"#7b8492"}"><div style="height:5px;border-radius:5px;background:${i<=idx?"#16865b":"#e8ebef"};margin-bottom:5px"></div>${step}</div>`).join("")}</div>`}<p>Table ${safe(o.tableNumber)} · ${safe(o.createdAt?.toDate?.().toLocaleString("en-IN")||"Just placed")}</p><p>${(o.items||[]).map(i=>safe(i.name)+" × "+safe(i.qty)).join("<br>")}</p><p><b>Total: ${money(o.total)}</b></p>${o.billEmailedAt?"<p>Bill emailed</p>":""}</div>`}).join(""):trackingState==="live"?`<p>${safe(lookupMessage||"No active orders for this table. Billed orders are closed and cannot be tracked.")}</p>`:"");
   }
 
 }
